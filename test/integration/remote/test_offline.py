@@ -1,4 +1,5 @@
 import re
+from urllib.parse import urlparse
 
 from conan.test.assets.genconanfile import GenConanfile
 from conan.test.utils.tools import TestClient, TestRequester
@@ -77,3 +78,26 @@ def test_offline_build_requires():
     c.run("graph info --requires=pkg/0.1 -nr")
     assert "tool/0.1: WARN" not in c.out
     assert re.search(r"Skipped build binaries(\s*)tool/0.1", c.out)
+
+
+def test_proxy_blocks_remote(monkeypatch):
+    class ProxyRequester(TestRequester):
+        def get(self, _, **kwargs):
+            from requests.exceptions import ProxyError
+            raise ProxyError("Tunnel connection failed: 403 Forbidden")
+
+    c = TestClient(default_server_user=True, requester_class=ProxyRequester)
+    host = urlparse(c.servers["default"].fake_url).hostname
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
+    c.run("install --requires=pkg/0.1", assert_error=True)
+    assert (f"A proxy refused the connection to {host} (403 Forbidden).\n"
+            "If you are behind a firewall or in a sandbox with a list of allowed domains, "
+            f"{host} must be allowed there.\nThen try again.") in c.out
+
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    c.run("install --requires=pkg/0.1", assert_error=True)
+    assert (f"A proxy refused the connection to {host} (403 Forbidden).\n"
+            f"This Claude Code cloud environment does not allow {host}. Add it to Allowed domains "
+            "in the environment, or ask the user to add it "
+            "(https://code.claude.com/docs/en/errors#host-not-allowed-in-a-cloud-session).\n"
+            "Running sessions pick up the change in about a minute.\nThen try again.") in c.out
