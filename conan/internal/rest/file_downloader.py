@@ -6,7 +6,8 @@ import time
 from conan.api.output import ConanOutput, TimedOutput
 from conan.internal.rest import response_to_str
 from conan.internal.errors import (ConanConnectionError, RequestErrorException,
-                                   AuthenticationException, ForbiddenException, NotFoundException)
+                                   AuthenticationException, ForbiddenException, NotFoundException,
+                                   proxy_blocked_hint)
 from conan.errors import ConanException
 from conan.internal.util.files import human_size, check_with_algorithm_sum
 
@@ -42,6 +43,9 @@ class FileDownloader:
                         RequestErrorException):
                     raise
                 except ConanException as exc:
+                    hint = proxy_blocked_hint(exc, url)
+                    if hint:  # Retrying does not help if a proxy blocks the host
+                        raise ConanException(f"{exc}\n{hint}")
                     if counter == retry:
                         raise
                     else:

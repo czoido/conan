@@ -1,4 +1,5 @@
 import re
+import textwrap
 from urllib.parse import urlparse
 
 from conan.test.assets.genconanfile import GenConanfile
@@ -101,3 +102,33 @@ def test_proxy_blocks_remote(monkeypatch):
             "in the environment, or ask the user to add it "
             "(https://code.claude.com/docs/en/errors#host-not-allowed-in-a-cloud-session).\n"
             "Running sessions pick up the change in about a minute.\nThen try again.") in c.out
+
+
+def test_proxy_blocks_source_download():
+    class ProxyRequester(TestRequester):
+        def get(self, _, **kwargs):
+            from requests.exceptions import ProxyError
+            raise ProxyError("Tunnel connection failed: 403 Forbidden")
+
+    c = TestClient(requester_class=ProxyRequester)
+    c.save({"conanfile.py": textwrap.dedent("""
+        from conan import ConanFile
+        from conan.tools.files import get
+        class Pkg(ConanFile):
+            name = "pkg"
+            version = "1.0"
+            def source(self):
+                get(self, ["https://zlib.net/zlib.tar.gz", "https://mirror.org/zlib.tar.gz"])
+        """)})
+    c.run("create .", assert_error=True)
+    assert "Waiting" not in c.out  # A blocked host is not retried
+    assert ("WARN: Could not download from the URL https://zlib.net/zlib.tar.gz: Error downloading "
+            "file https://zlib.net/zlib.tar.gz: 'Tunnel connection failed: 403 Forbidden'\n"
+            "A proxy refused the connection to zlib.net (403 Forbidden).\n"
+            "If you are behind a firewall or in a sandbox with a list of allowed domains, "
+            "zlib.net must be allowed there.\n") in c.out
+    assert ("ConanException: Error downloading file https://mirror.org/zlib.tar.gz: "
+            "'Tunnel connection failed: 403 Forbidden'\n"
+            "A proxy refused the connection to mirror.org (403 Forbidden).\n"
+            "If you are behind a firewall or in a sandbox with a list of allowed domains, "
+            "mirror.org must be allowed there.\n") in c.out

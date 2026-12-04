@@ -4,7 +4,6 @@ import sys
 
 from collections import namedtuple
 from typing import List
-from urllib.parse import urlparse
 
 from requests.exceptions import ConnectionError
 
@@ -15,7 +14,8 @@ from conan.api.model import Remote
 from conan.api.output import ConanOutput
 from conan.internal.cache.conan_reference_layout import METADATA
 from conan.internal.rest.pkg_sign import PkgSignaturesPlugin
-from conan.internal.errors import ConanConnectionError, NotFoundException, PackageNotFoundException
+from conan.internal.errors import (ConanConnectionError, NotFoundException,
+                                   PackageNotFoundException, proxy_blocked_hint)
 from conan.errors import ConanException
 from conan.internal.model.info import load_binary_info
 from conan.api.model import PkgReference
@@ -329,25 +329,12 @@ class RemoteManager:
                 return local_folder_remote.call_method(method, *args, **kwargs)
             return self._auth_manager.call_rest_api_method(remote, method, *args, **kwargs)
         except ConnectionError as exc:
-            # A proxy answers 403 to the CONNECT when its policy blocks the host (407 is auth)
-            if "Tunnel connection failed: 403" in str(exc):
-                host = urlparse(remote.url).hostname
-                hint = f"A proxy refused the connection to {host} (403 Forbidden).\n"
-                if os.getenv("CLAUDE_CODE_REMOTE") == "true":
-                    hint += (f"This Claude Code cloud environment does not allow {host}. Add it to "
-                             "Allowed domains in the environment, or ask the user to add it "
-                             "(https://code.claude.com/docs/en/errors"
-                             "#host-not-allowed-in-a-cloud-session).\n"
-                             "Running sessions pick up the change in about a minute.\n")
-                else:
-                    hint += ("If you are behind a firewall or in a sandbox with a list of allowed "
-                             f"domains, {host} must be allowed there.\n")
-            else:
-                hint = ("1. Make sure the remote is reachable or,\n"
-                        "2. Disable it with 'conan remote disable <remote>' or,\n"
-                        "3. Use the '-nr/--no-remote' argument\n")
+            hint = proxy_blocked_hint(exc, remote.url) or (
+                "1. Make sure the remote is reachable or,\n"
+                "2. Disable it with 'conan remote disable <remote>' or,\n"
+                "3. Use the '-nr/--no-remote' argument")
             raise ConanConnectionError(f"{exc}\n\nUnable to connect to remote "
-                                       f"{remote.name}={remote.url}\n{hint}Then try again.")
+                                       f"{remote.name}={remote.url}\n{hint}\nThen try again.")
         except ConanException as exc:
             exc.remote = remote
             raise

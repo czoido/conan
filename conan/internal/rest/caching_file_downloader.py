@@ -149,7 +149,7 @@ class SourcesCachingDownloader:
                 return  # Success! Return to caller
             except Exception as error:
                 if url != urls[-1]:  # If it is not the last one, do not raise, warn and move to next
-                    msg = f"Could not download from the URL {url}: {error}."
+                    msg = f"Could not download from the URL {url}: {str(error).rstrip('.')}."
                     self._output.warning(msg)
                     self._output.info("Trying another mirror.")
                 else:

@@ -1,5 +1,7 @@
+import os
 import traceback
 from contextlib import contextmanager
+from urllib.parse import urlparse
 
 from conan.errors import ConanException, ConanInvalidConfiguration
 
@@ -115,6 +117,23 @@ class ConanReferenceAlreadyExistsInDB(ConanException):
 
 class ConanConnectionError(ConanException):
     pass
+
+
+def proxy_blocked_hint(exc, url):
+    """ What to do if a proxy blocks the host of ``url``, None if ``exc`` is another error """
+    # A proxy answers 403 to the CONNECT when its policy blocks the host (407 is auth)
+    if "Tunnel connection failed: 403" not in str(exc):
+        return None
+    host = urlparse(url).hostname
+    hint = f"A proxy refused the connection to {host} (403 Forbidden).\n"
+    if os.getenv("CLAUDE_CODE_REMOTE") == "true":
+        return hint + (f"This Claude Code cloud environment does not allow {host}. Add it to "
+                       "Allowed domains in the environment, or ask the user to add it "
+                       "(https://code.claude.com/docs/en/errors"
+                       "#host-not-allowed-in-a-cloud-session).\n"
+                       "Running sessions pick up the change in about a minute.")
+    return hint + ("If you are behind a firewall or in a sandbox with a list of allowed domains, "
+                   f"{host} must be allowed there.")
 
 
 class InternalErrorException(ConanException):
